@@ -1,6 +1,6 @@
 [project]
 name = "ctrlaer"
-version = "0.1.0"
+version = "0.6.0"
 description = "A MicroPython library for precise binary signal generation on Raspberry Pi Pico using PIO"
 readme = "README.md"
 authors = [

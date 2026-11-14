@@ -10,11 +10,12 @@ CtrlAer is designed to lower the barrier to entry for scientists and engineers l
 
 ### Key Features
 
-- **High-Precision Timing**: Generate signals with microsecond precision
-- **Multiple Synchronized Outputs**: Control up to 16 parallel channels
-- **Flexible Programming**: Create complex signal patterns using Python generators
-- **Real-Time Performance**: Direct hardware execution via RP2040's PIO
-- **Wide Hardware Support**: Works with all RP2040/RP2350-based boards
+- **Clock-exact timing**: every output change lands on the exact system-clock tick (8 ns on RP2040, 6.7 ns on RP2350)
+- **Multiple synchronized outputs**: up to 16 channels per controller, each with its own square-wave frequency, duty and phase; several controllers can start on the same clock cycle
+- **Square waves and sweeps** up to clock / 12, played by DMA from small tables, so long signals cost no CPU time
+- **Hardware triggers**: `wait_for(pin)` resumes output 60–72 ns after an input edge
+- **Flexible programming**: complex signal patterns are ordinary Python generators; finite programs can be prepared once and replayed exactly
+- **Wide hardware support**: works with all RP2040/RP2350-based boards
 
 ### Target Applications
 
@@ -29,8 +30,9 @@ CtrlAer is designed to lower the barrier to entry for scientists and engineers l
 
 ## Quick Start
 
-1. Install MicroPython on your Raspberry Pi Pico
-2. Copy `ctrlaer.py` to your Pico
+1. Install MicroPython on your Raspberry Pi Pico or Pico 2
+2. Copy `ctrlaer.py` and the `rp2hw` folder (from [rp2hw](https://github.com/MehrResearch/rp2040hw), CtrlAer's register
+   definitions for the RP2040 and RP2350) to `/lib` on your Pico
 3. Create your control program:
 
 ```python
@@ -54,6 +56,10 @@ prog = mux(progs)
 controller = CtrlAer(sm_number=0, base_pin=0, n_pins=2, freq=10000)
 controller.run(prog)
 ```
+
+Version 0.6 adds `square_wave()`, `sweep()`, `wait_for()`, `prepare()` and synchronized
+`start()`; 0.5 programs run unchanged. See [what's new](docs/whats-new.md) and
+[measured performance](docs/performance.md).
 
 ## Documentation
 

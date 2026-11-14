@@ -1,224 +1,108 @@
 # API reference
 
-## Constants
+A program is a generator (or any iterable) of `(command, duration)` pairs, plus bare
+`wait_for(...)` items. Durations are in milliseconds unless `run(..., use_ms=False)`.
 
-### Pin states
-- `HIGH` (0b11): Constant high output
-- `LOW` (0b00): Constant low output (alias: `OFF`)
-- `PULSE10` (0b10): Square wave at frequency `freq`, starting high (alias: `ON`)
-- `PULSE01` (0b01): Square wave at frequency `freq`, starting low (180° phase shift)
+## Commands
 
-### Default values
-- `FREQ` (108,050): Default frequency in Hz for square wave generation. This value is used if no `freq` is specified in the CtrlAer constructor.
+| Command | Output |
+|---|---|
+| `HIGH` (0b11) | Constant HIGH |
+| `LOW`, `OFF` (0b00) | Constant LOW |
+| `ON`, `PULSE10` (0b10) | Square wave at the controller's `freq`: LOW for half a period, then HIGH |
+| `PULSE01` (0b01) | Square wave at `freq`: HIGH first, then LOW |
+| `square_wave(freq, duty=0.5, phase=0)` | Square wave at `freq` Hz, HIGH for `duty` of each cycle; the first rising edge comes `phase` cycles after the start (0 ≤ phase < 1) |
+| `sweep(start_freq, stop_freq, sweep_ms, duty=0.5)` | Square wave whose frequency moves linearly from `start_freq` to `stop_freq` in `sweep_ms`, back again, and repeats. `sweep_ms` is adjusted by less than one cycle so that the sweep repeats without a phase jump |
+| `wait_for(pin, edge="rising", level=None)` | Yielded on its own: pause every output until the input `pin` goes LOW then HIGH (`"rising"`), HIGH then LOW (`"falling"`), or has `level` 0 or 1. Output resumes 9 system-clock ticks after the input changes |
 
-## Functions
+With several pins and no `mux()`, a command is an integer with two bits per pin: bit
+`i` is pin `i`'s level in the first half of each period and bit `n_pins + i` its level
+in the second half (equal bits mean a constant level).
 
-### mux(progs)
+A square wave shorter than 6 system-clock ticks per half cycle, or output changes closer
+than 6 ticks within one command, raise `ValueError` when the command is compiled.
+Changes of different channels that fall within 6 ticks of each other are combined.
 
-Combines multiple generator programs into a single program that is applied to a contiguous set of pins, starting from `base_pin`. Each program in the input list controls one pin.
+`FREQ` (108,050) is the default controller frequency. `always_on` is an endless `ON`
+program and `inactive` an empty one, for use as `mux()` channels.
 
-**Parameters:**
-- `progs`: List of generator programs to combine
+## mux(progs)
 
-**Returns:**
-- Generator yielding `(state, duration)` tuples
+Combine one program per pin into a single program for neighbouring pins starting at the
+controller's `base_pin`. Up to 16 channels; each may use its own commands and
+frequencies, and keeps its own square-wave phase. A `wait_for` in any channel pauses
+all channels. The combined program ends when the longest channel ends; channels that
+end earlier stay LOW.
 
-**Example:**
-```python
-progs = [program1(), program2()]  # program1 controls first pin, program2 controls second pin
-combined = mux(progs)
-```
+## CtrlAer(sm_number, base_pin, n_pins, freq=FREQ)
 
-## Classes
+Controls `n_pins` neighbouring GPIOs from `base_pin` using PIO state machine
+`sm_number` (0–7 on RP2040, 0–11 on RP2350; 0–3, 4–7 and 8–11 are PIO blocks 0, 1
+and 2) and two DMA channels. The outputs start LOW.
 
-### CtrlAer
+### run(prog, block=True, use_ms=True, start=True, strict=False)
 
-Main controller class for PIO-based timing control.
+Play `prog`, a `mux()` or a prepared `Program`.
 
-#### Constructor
+- Returns once every command has been compiled and queued; the output keeps playing.
+  Python compiles ahead of the output until the queue is full: up to about 900
+  commands, in batches of up to 32. Use `block()` to wait for the end, and inside the
+  generator before anything that must happen at that point of the output, such as
+  reading a sensor or switching another pin: otherwise it happens when Python reaches
+  that point, which can be seconds early.
+- `block=False` returns the unfinished iterator as soon as the queue is nearly full;
+  pass it to `run()` again to continue. It returns `None` when the program is done.
+- `use_ms=False`: durations are periods of `freq` instead of milliseconds.
+- `start=False`: load the program (it must fit the queue, or be a `Program`) and wait
+  for `start()`.
+- When the program ends, the outputs keep their last levels. Ctrl-C or an exception
+  inside the program stops them LOW and the exception propagates.
+- If Python falls behind, the output pauses at its last level and continues with the
+  next command; `controller.gaps` counts these pauses. With `strict=True` the hardware
+  sets the outputs LOW as soon as it runs out of commands and `run()` raises
+  `UnderrunError`.
+- Calling `run()` again while earlier output is still playing continues seamlessly.
 
-```python
-CtrlAer(sm_number=0, base_pin=0, n_pins=1, freq=FREQ)
-```
+Fast generators start playing once about 20 ms of output is queued (or at the end of a
+short program); a generator that waits between commands, such as `listen()` reading
+input, is played as each command arrives. The first use of a new frequency, duty or sweep
+builds its table (milliseconds; up to ~0.1 s for long sweeps), which can pause a stream
+once; `prepare()` avoids this.
 
-**Parameters:**
-- `sm_number` (int): PIO state machine number (0-7 on RP2040, 0-11 on RP2350)
-- `base_pin` (int): First GPIO pin number to use for output
-- `n_pins` (int): Number of consecutive pins to control
-- `freq` (int, optional): Frequency in Hz for square wave generation. Defaults to 108,050 Hz.
+### prepare(prog, use_ms=True) → Program
 
-**Notes:**
-- State machines are grouped into PIO blocks (0-3, 4-7, 8-11)
-- All state machines in the same PIO block share the same frequency
-- Each PIO block can have its own frequency
+Compile a finite program in advance. `run(program)` plays it exactly, without Python
+in the timing path, as many times as needed. `program.duration_ms` is its length
+excluding waits.
 
-**Example:**
-```python
-# Control 2 pins (GP5 and GP6) using state machine 1 at 40 kHz
-ctrlaer = CtrlAer(sm_number=1, base_pin=5, n_pins=2, freq=40000)
-```
+### start(*others)
 
-#### Methods
+Start this controller and `others`, all loaded with `run(..., start=False)`, on the same
+clock cycle (same PIO block, or any blocks on RP2350; within a few cycles across RP2040
+blocks).
 
-##### run(prog, block=True, use_ms=True)
+### block(timeout_ms=None)
 
-Runs a program on the PIO state machine.
+Wait until all queued output has played; the outputs keep their levels. Inside a
+generator passed to `run()`, pauses the program until the output catches up. On timeout
+(`OSError`) or Ctrl-C the outputs are stopped LOW.
 
-**Parameters:**
-- `prog`: Generator program yielding `(state, duration)` tuples
-- `block` (bool, optional): Whether to block until program completion. Defaults to True.
-- `use_ms` (bool, optional): If `True`, interpret durations as milliseconds; if `False`, interpret as raw PIO ticks. Defaults to True.
+### close()
 
-**Notes about timing:**
-- When `use_ms=True`, durations are interpreted as milliseconds
-- When `use_ms=False`, durations are interpreted as raw PIO ticks
-- Example: At 100 kHz square wave frequency, 10000 ticks = 100 ms
-- 1 tick = one square wave pulse period
-- The current implementation of CtrlAer's PIO assembly takes 10 PIO clock cycles to execute, though this is an implementation detail that users shouldn't have to worry about.
+Stop and release the state machine and DMA channels. Output still playing stops LOW;
+finished output keeps its levels.
 
-**Example with millisecond timing (default):**
-```python
-ctrlaer = CtrlAer(..., freq=100000)  # 100 kHz
-ctrlaer.run([
-    (ON, 100),    # ON for 100 ms
-    (OFF, 200)    # OFF for 200 ms
-])
-```
+### Other methods and attributes
 
-**Example with raw tick timing:**
-```python
-ctrlaer = CtrlAer(..., freq=100000)  # 100 kHz
-# Exactly 10k square wave pulses followed by 20k periods of low
-# This is equivalent to 100 ms ON and 200 ms OFF at 100 kHz but useful
-# if pulse _count_ rather than total duration is important
-ctrlaer.run([
-    (ON, 10000),   # ON for 10000 ticks (100 ms at 100 kHz)
-    (OFF, 20000)   # OFF for 20000 ticks (200 ms at 100 kHz)
-], use_ms=False)
-```
+- `set_freq(freq)`: frequency of `ON`, `PULSE01` and `PULSE10` commands compiled from now on.
+- `ticks(time)`: whole periods of `freq` in `time` milliseconds.
+- `is_full()`: whether `run()` would wait for queue space. `is_empty()`: whether all
+  queued output has played.
+- `listen(io)`: play `state,duration` lines read from a stream such as `sys.stdin` until
+  `END` or end of input, echoing each line once it is queued.
+- `gaps`: number of pauses because Python fell behind. `sm`: the `StateMachine`.
 
-##### `block()`
+## UnderrunError
 
-Blocks until the current program completes (FIFO empty).
-
-**Example:**
-```python
-ctrlaer.run(prog, block=False)
-# Do other things
-ctrlaer.block()  # Wait for completion
-```
-
-##### `set_freq(freq)`
-
-Changes the square wave frequency for the PIO block containing this state machine.
-
-**Parameters:**
-- `freq` (int): New frequency in Hz
-
-**Example:**
-```python
-ctrlaer.set_freq(20000)  # Set to 20kHz
-```
-
-##### `listen(io)`
-
-Reads commands from an input stream and executes them in real-time.
-
-**Parameters:**
-- `io`: Input stream object with a `readline()` method (e.g., `sys.stdin` or `io.BytesIO`)
-
-**Command format:**
-- Each line should be in the format `<state>,<duration>` where:
-  - `state`: Integer corresponding to pin state constants
-    - For single pin: 0=OFF/LOW (0b00), 1=PULSE01 (0b01), 2=ON/PULSE10 (0b10), 3=HIGH (0b11)
-    - For multiple pins: binary pattern where each 2 bits represent a pin state
-  - `duration`: Time in milliseconds
-- Special command `END` terminates the listening session
-
-**Example with single pin:**
-```python
-from io import BytesIO
-from sys import stdin
-
-# Create controller for 1 pin
-ctrlaer = CtrlAer(sm_number=0, base_pin=0, n_pins=1)
-
-# Using BytesIO for testing
-commands = BytesIO(b"0,100\n2,200\n3,150\nEND\n")
-ctrlaer.listen(commands)
-
-# Or using stdin for serial communication
-# ctrlaer.listen(stdin)
-```
-
-**Example with multiple pins:**
-```python
-from io import BytesIO
-
-# Create controller for 3 pins (GP0, GP1, GP2)
-ctrlaer = CtrlAer(sm_number=0, base_pin=0, n_pins=3)
-
-# Command for 3 pins: binary pattern 0b011100 (decimal 28)
-# Pin 0 (rightmost 2 bits): 00 = OFF
-# Pin 1 (middle 2 bits): 11 = HIGH
-# Pin 2 (leftmost 2 bits): 01 = PULSE01
-commands = BytesIO(b"28,250\n63,100\n57,100\nEND\n")
-# 28,250 (0b011100): PULSE01-HIGH-OFF for 250 ms
-# 63,100 (0b111111): HIGH-HIGH-HIGH for 100 ms
-# 57,80 (0b110101): HIGH-PULSE10-PULSE01 for 80 ms
-ctrlaer.listen(commands)
-```
-
-##### `ticks(time)`
-
-Converts milliseconds to timer ticks.
-
-**Parameters:**
-- `time` (int): Time in milliseconds
-
-**Returns:**
-- Number of timer ticks (where 1 tick = one square wave pulse period = 10 PIO clock cycles)
-
-**Notes:**
-- The conversion formula is `ticks = time * freq / 1000`
-- At 100 kHz, 100 ms = 10000 ticks
-
-##### `is_full()`
-
-Checks if the PIO FIFO is full.
-
-**Returns:**
-- Boolean indicating FIFO status
-
-##### `is_empty()`
-
-Checks if the PIO FIFO is empty.
-
-**Returns:**
-- Boolean indicating FIFO status
-
-## Program structure
-
-### Generator programs
-
-Programs are Python generators that yield `(state, duration)` tuples:
-- `state`: Pin state constant (HIGH, LOW, PULSE10, etc.)
-- `duration`: Time to maintain this state in milliseconds
-
-The duration is independent of the square wave frequency set in the CtrlAer constructor.
-
-### PIO implementation
-
-The library uses a PIO program that:
-1. Pulls pin states from FIFO
-2. Sets output pins
-3. Pulls duration from FIFO
-4. Sets outputs to one or the other state for the specified duration
-
-For square wave states (PULSE10/PULSE01), the output toggles at the frequency specified in the CtrlAer constructor.
-
-**Implementation details:**
-- The PIO state machine runs at 10 times the square wave frequency (`freq * 2 * 5`)
-- Each square wave pulse period equals 10 PIO clock cycles (1 tick)
-- Duration is measured in ticks (square wave pulse periods)
-- The `use_ms` parameter in `run()` determines whether durations are interpreted as milliseconds or raw ticks
+Raised by `run(..., strict=True)` and `block()` when Python fell behind; the outputs
+were already set LOW by the hardware.

@@ -1,4 +1,7 @@
+__pycache__
+*.egg-info
 *.code-workspace
 .vscode
 .venv
 .DS_Store
+site/

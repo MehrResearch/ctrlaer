@@ -81,16 +81,26 @@ prog = mux(progs)
 
 ## Common Patterns
 
-### Blocking vs Non-blocking
+### Waiting for the output
+
+`run()` returns once the whole program is queued, while the output is still playing:
+Python runs ahead of it, by up to about 900 commands. Call `block()` wherever the next
+step must happen after the output so far, including inside a generator before reading
+a sensor or switching another pin.
 
 ```python
-# Blocking (wait for completion)
-controller.run(prog)
+controller.run(prog)  # returns once everything is queued
+controller.block()    # waits until it has all played
 
-# Non-blocking with later synchronization
-controller.run(prog, block=False)
-# Do other things
-controller.block()  # Wait for completion
+def experiment():
+    yield ON, 100
+    controller.block()   # the 100 ms of ON have played
+    level = sensor.read()
+    yield (HIGH if level > 10 else LOW), 50
+
+# With block=False, run() returns the rest of the program as soon as the queue is
+# full, so the program can be fed alongside other work
+rest = controller.run(prog, block=False)
 ```
 
 ### Frequency Control
@@ -99,7 +109,7 @@ controller.block()  # Wait for completion
 # Create controller at initial frequency
 controller = CtrlAer(sm_number=0, base_pin=0, n_pins=2, freq=10000)
 
-# Change frequency later (affects all pins in same PIO block)
+# Change the frequency of ON/PULSE commands queued from now on
 controller.set_freq(20000)
 ```
 

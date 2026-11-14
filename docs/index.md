@@ -13,15 +13,20 @@ CtrlAer provides a high-level interface for controlling multiple output pins wit
 
 ## Key features
 
-- **Precise timing control**: Generate signals with exact timing at any integer division of the microcontroller's base frequency
-    - Maximum frequency for square pulse generation is processor clock frequency / 10, since 10 PIO instructions are used to generate a square wave.
+- **Precise timing control**: every output change lands on the exact system-clock tick (8 ns on RP2040, 6.7 ns on RP2350)
+    - Square waves at any frequency up to clock / 12, with any duty cycle and phase, and frequency sweeps
+    - Hardware input waits: output follows a trigger edge after 60–72 ns
 - **Multiple outputs**: Control multiple pins simultaneously with perfect synchronization
 - **Flexible programming**: Create complex signal patterns using Python generators and a handful of CtrlAer primitives
 - **High performance**: Utilizes RP2040/2350's PIO for reliable timing
 - **Easy to use**: Simple Python API for complex timing control
 
 ## Usage
-Simply download the latest release .zip file from the [releases](https://github.com/MehrResearch/ctrlaer/releases) page and copy the contents to your Raspberry Pi Pico under the `lib` folder.
+Copy `ctrlaer.py` and the `rp2hw` folder to `/lib` on your Raspberry Pi Pico, with Thonny or with
+`mpremote cp ctrlaer.py :/lib/ + cp -r rp2hw :/lib/`. [rp2hw](https://github.com/MehrResearch/rp2040hw) holds the
+RP2040 and RP2350 register definitions that CtrlAer uses; a board needs only `rp2hw/__init__.py`, `rp2hw/util.py`
+and its own chip's folder (`rp2hw/rp2040` or `rp2hw/rp2350`). CtrlAer uses `rp2.DMA` (MicroPython 1.22 or newer)
+and was tested with MicroPython 1.29. See [what's new in 0.6](whats-new.md).
 
 ## Quick example
 
