@@ -4,7 +4,7 @@ version = "0.6.0"
 description = "A MicroPython library for precise binary signal generation on Raspberry Pi Pico using PIO"
 readme = "README.md"
 authors = [
-    { name = "Hessam Mehr", email = "Hessam.Mehr@glasgow.ac.uk" }
+    { name = "Hessam Mehr", email = "hessam.mehr@kcl.ac.uk" }
 ]
 license = "Apache-2.0"
 classifiers = [
