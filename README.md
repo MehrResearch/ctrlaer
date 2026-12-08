@@ -31,8 +31,11 @@ CtrlAer is designed to lower the barrier to entry for scientists and engineers l
 ## Quick Start
 
 1. Install MicroPython on your Raspberry Pi Pico or Pico 2
-2. Copy `ctrlaer.py` and the `rp2hw` folder (from [rp2hw](https://github.com/MehrResearch/rp2040hw), CtrlAer's register
-   definitions for the RP2040 and RP2350) to `/lib` on your Pico
+2. With the Pico plugged in, install CtrlAer with [uv](https://docs.astral.sh/uv/) (run it again to upgrade):
+   ```sh
+   uv run https://github.com/MehrResearch/ctrlaer/raw/main/tools/install.py
+   ```
+   It copies `ctrlaer.py` and [rp2hw](https://github.com/MehrResearch/rp2hw), its register definitions, to `/lib`
 3. Create your control program:
 
 ```python

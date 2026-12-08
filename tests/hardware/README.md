@@ -5,8 +5,8 @@ and sample those pads from sibling PIO state machines at one sample per clock ti
 no wiring is needed. Copy the library and the helper, then run a script:
 
 ```sh
-mpremote cp ctrlaer.py :/lib/ctrlaer.py + cp tests/hardware/harness.py :/lib/harness.py
-mpremote cp -r path/to/rp2hw :/lib/     # the rp2hw package folder, if the board lacks it
+uv run tools/install.py                # ctrlaer.py and the rp2hw package
+mpremote cp tests/hardware/harness.py :/lib/harness.py
 mpremote run tests/hardware/smoke.py   # waveforms, edge for edge against the compiler
 mpremote run tests/hardware/suite.py   # waits, start(), pauses, strict, block(), replay, stop, 0.5 API
 mpremote run tests/hardware/perf.py    # timings and memory (a few minutes)

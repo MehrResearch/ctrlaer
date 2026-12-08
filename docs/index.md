@@ -22,10 +22,17 @@ CtrlAer provides a high-level interface for controlling multiple output pins wit
 - **Easy to use**: Simple Python API for complex timing control
 
 ## Usage
-Copy `ctrlaer.py` and the `rp2hw` folder to `/lib` on your Raspberry Pi Pico, with Thonny or with
-`mpremote cp ctrlaer.py :/lib/ + cp -r rp2hw :/lib/`. [rp2hw](https://github.com/MehrResearch/rp2040hw) holds the
-RP2040 and RP2350 register definitions that CtrlAer uses; a board needs only `rp2hw/__init__.py`, `rp2hw/util.py`
-and its own chip's folder (`rp2hw/rp2040` or `rp2hw/rp2350`). CtrlAer uses `rp2.DMA` (MicroPython 1.22 or newer)
+With your Raspberry Pi Pico plugged in, install CtrlAer with [uv](https://docs.astral.sh/uv/), and run the same
+command again to upgrade:
+
+```sh
+uv run https://github.com/MehrResearch/ctrlaer/raw/main/tools/install.py
+```
+
+It lists the connected boards to choose from, copies `ctrlaer.py` to `/lib`, and replaces `/lib/rp2hw` with
+[rp2hw](https://github.com/MehrResearch/rp2hw), the RP2040 and RP2350 register definitions that CtrlAer uses.
+Add `--ref` and a branch, tag or commit to install another version. In a clone of the repository,
+`uv run tools/install.py` installs the clone's files instead. CtrlAer uses `rp2.DMA` (MicroPython 1.22 or newer)
 and was tested with MicroPython 1.29. See [what's new in 0.6](whats-new.md).
 
 ## Quick example
